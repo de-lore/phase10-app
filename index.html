@@ -2,7 +2,7 @@
 <html lang="de" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#00696b">
@@ -838,7 +838,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = "1.19";
+    const APP_VERSION = "1.21";
     const HTML_ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
     function escapeHTML(value) {
       return String(value ?? "").replace(/[&<>"']/g, character => HTML_ESCAPE_MAP[character]);
@@ -921,6 +921,15 @@
     };
     function createGroupId() {
       return crypto.randomUUID ? crypto.randomUUID() : "group-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
+
+    function createPlayerId() {
+      return crypto.randomUUID ? "player-" + crypto.randomUUID() : "player-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
+
+    function getPlayerIdentityKey(player) {
+      const id = player?.playerId ?? player?.id;
+      return id == null ? "name:" + String(player?.name ?? "") : "id:" + String(id);
     }
 
     function hasGroupData(data = state) {
@@ -1163,8 +1172,11 @@
 
     function normalizePlayers() {
       if (!Array.isArray(state.players)) state.players = [];
+      const playerIds = new Set();
       state.players.forEach((p, idx) => {
         p.id = p.id ?? (idx + 1);
+        if (playerIds.has(String(p.id))) p.id = createPlayerId();
+        playerIds.add(String(p.id));
         p.name = p.name || `Spieler ${idx + 1}`;
         p.color = p.color || COLOR_KEYS[idx % COLOR_KEYS.length];
         p.totalPoints = Number(p.totalPoints) || 0;
@@ -1173,6 +1185,54 @@
       });
       if (!Array.isArray(state.eveningPlayers) || !state.eveningPlayers.length) {
         state.eveningPlayers = state.players.map(p => ({ id: p.id, name: p.name, color: p.color }));
+      }
+      const eveningPlayerIds = new Set();
+      state.eveningPlayers = state.eveningPlayers.map((p, idx) => {
+        let id = p.id;
+        if (id == null || eveningPlayerIds.has(String(id))) {
+          const matches = state.players.filter(player => player.name === p.name && !eveningPlayerIds.has(String(player.id)));
+          const colorMatches = matches.filter(player => player.color === p.color);
+          id = matches.length === 1 ? matches[0].id : colorMatches.length === 1 ? colorMatches[0].id : createPlayerId();
+        }
+        eveningPlayerIds.add(String(id));
+        return { ...p, id, name: p.name || `Spieler ${idx + 1}`, color: p.color || COLOR_KEYS[idx % COLOR_KEYS.length] };
+      });
+      migrateLegacyPlayerIds();
+    }
+
+    function migrateLegacyPlayerIds(data = state) {
+      const roster = Array.isArray(data.eveningPlayers) ? data.eveningPlayers : [];
+      const legacyIdsByName = new Map();
+      const assignLegacyId = record => {
+        if (!record || record.playerId != null) return;
+        const name = String(record.name ?? "");
+        if (!name) return;
+
+        const matches = roster.filter(player => String(player.name ?? "") === name);
+        if (matches.length === 1) {
+          record.playerId = matches[0].id;
+          return;
+        }
+        if (matches.length > 1) {
+          const colorMatches = matches.filter(player => player.color === record.color);
+          if (colorMatches.length === 1) record.playerId = colorMatches[0].id;
+          return;
+        }
+
+        if (!legacyIdsByName.has(name)) legacyIdsByName.set(name, createPlayerId());
+        record.playerId = legacyIdsByName.get(name);
+      };
+
+      if (Array.isArray(data.eveningSeries)) {
+        data.eveningSeries.forEach(game => {
+          if (Array.isArray(game?.ranking)) game.ranking.forEach(assignLegacyId);
+        });
+      }
+      if (Array.isArray(data.archivedEvenings)) {
+        data.archivedEvenings.forEach(evening => {
+          const ranking = Array.isArray(evening?.ranking) ? evening.ranking : evening?.players;
+          if (Array.isArray(ranking)) ranking.forEach(assignLegacyId);
+        });
       }
     }
 
@@ -1771,6 +1831,7 @@
     function saveFinishedGame() {
       const ranking = getGameRankingRows(state.players);
       const snapshot = ranking.map(p => ({
+        playerId: p.id,
         name: p.name,
         color: p.color,
         placement: p.placement,
@@ -1904,11 +1965,19 @@
       const rows = state.eveningPlayers.map(p => {
         const gScores = Object.create(null);
         state.eveningSeries.forEach(g => {
-          const entry = getStoredGameRanking(g.ranking).find(r => r.name === p.name);
+          const ranking = getStoredGameRanking(g.ranking);
+          let entry = ranking.find(r => r.playerId != null && String(r.playerId) === String(p.id));
+          if (!entry) {
+            const legacyMatches = ranking.filter(r => r.playerId == null && r.name === p.name);
+            if (legacyMatches.length === 1) {
+              entry = legacyMatches[0];
+              entry.playerId = p.id;
+            }
+          }
           if (entry) gScores[g.game] = entry.placement;
         });
         const sum = Object.values(gScores).reduce((a,b) => a+b, 0);
-        return { name: p.name, color: p.color, gScores, sum };
+        return { playerId: p.id, name: p.name, color: p.color, gScores, sum };
       });
       rows.sort((a,b) => a.sum - b.sum);
       return assignAveragePlacements(rows, (a, b) => a.sum === b.sum);
@@ -1961,6 +2030,7 @@
         date: `${dateStr} (${timeStr})`,
         gameCount: state.eveningSeries.length,
         ranking: rows.map(r => ({
+          playerId: r.playerId,
           place: r.placement,
           name: r.name,
           color: r.color,
@@ -1992,22 +2062,23 @@
 
       if (Array.isArray(state.eveningPlayers)) {
         state.eveningPlayers.forEach(p => {
-          stats[p.name] = { name: p.name, color: p.color, eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
+          stats[getPlayerIdentityKey(p)] = { playerId: p.id, name: p.name, color: p.color, eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
         });
       }
 
       state.archivedEvenings.forEach(eve => {
         const ranking = eve.ranking || eve.players || [];
         ranking.forEach(r => {
-          if (!stats[r.name]) {
-            stats[r.name] = { name: r.name, color: r.color || "grau", eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
+          const playerKey = getPlayerIdentityKey(r);
+          if (!stats[playerKey]) {
+            stats[playerKey] = { playerId: r.playerId, name: r.name, color: r.color || "grau", eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
           }
-          stats[r.name].eveningsCount++;
+          stats[playerKey].eveningsCount++;
           const place = Number(r.place || r.placement || 1);
-          if (place < 2) stats[r.name].wins++;
-          stats[r.name].totalGames += (eve.gameCount || 1);
-          stats[r.name].rankSum += place;
-          stats[r.name].cashSum += Number(r.cash !== undefined ? r.cash : (place - 1) * 5) || 0;
+          if (place < 2) stats[playerKey].wins++;
+          stats[playerKey].totalGames += (eve.gameCount || 1);
+          stats[playerKey].rankSum += place;
+          stats[playerKey].cashSum += Number(r.cash !== undefined ? r.cash : (place - 1) * 5) || 0;
         });
       });
 
