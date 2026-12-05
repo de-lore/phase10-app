@@ -2,7 +2,7 @@
 <html lang="de" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="theme-color" content="#00696b">
@@ -838,7 +838,12 @@
   </dialog>
 
   <script>
-    const APP_VERSION = "1.17";
+    const APP_VERSION = "1.21";
+    const HTML_ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, character => HTML_ESCAPE_MAP[character]);
+    }
+
     document.getElementById("appVersion").textContent = `v${APP_VERSION}`;
     const appDialog = document.getElementById("appDialog");
     const appDialogTitle = document.getElementById("appDialogTitle");
@@ -916,6 +921,15 @@
     };
     function createGroupId() {
       return crypto.randomUUID ? crypto.randomUUID() : "group-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
+
+    function createPlayerId() {
+      return crypto.randomUUID ? "player-" + crypto.randomUUID() : "player-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    }
+
+    function getPlayerIdentityKey(player) {
+      const id = player?.playerId ?? player?.id;
+      return id == null ? "name:" + String(player?.name ?? "") : "id:" + String(id);
     }
 
     function hasGroupData(data = state) {
@@ -1158,8 +1172,11 @@
 
     function normalizePlayers() {
       if (!Array.isArray(state.players)) state.players = [];
+      const playerIds = new Set();
       state.players.forEach((p, idx) => {
         p.id = p.id ?? (idx + 1);
+        if (playerIds.has(String(p.id))) p.id = createPlayerId();
+        playerIds.add(String(p.id));
         p.name = p.name || `Spieler ${idx + 1}`;
         p.color = p.color || COLOR_KEYS[idx % COLOR_KEYS.length];
         p.totalPoints = Number(p.totalPoints) || 0;
@@ -1168,6 +1185,54 @@
       });
       if (!Array.isArray(state.eveningPlayers) || !state.eveningPlayers.length) {
         state.eveningPlayers = state.players.map(p => ({ id: p.id, name: p.name, color: p.color }));
+      }
+      const eveningPlayerIds = new Set();
+      state.eveningPlayers = state.eveningPlayers.map((p, idx) => {
+        let id = p.id;
+        if (id == null || eveningPlayerIds.has(String(id))) {
+          const matches = state.players.filter(player => player.name === p.name && !eveningPlayerIds.has(String(player.id)));
+          const colorMatches = matches.filter(player => player.color === p.color);
+          id = matches.length === 1 ? matches[0].id : colorMatches.length === 1 ? colorMatches[0].id : createPlayerId();
+        }
+        eveningPlayerIds.add(String(id));
+        return { ...p, id, name: p.name || `Spieler ${idx + 1}`, color: p.color || COLOR_KEYS[idx % COLOR_KEYS.length] };
+      });
+      migrateLegacyPlayerIds();
+    }
+
+    function migrateLegacyPlayerIds(data = state) {
+      const roster = Array.isArray(data.eveningPlayers) ? data.eveningPlayers : [];
+      const legacyIdsByName = new Map();
+      const assignLegacyId = record => {
+        if (!record || record.playerId != null) return;
+        const name = String(record.name ?? "");
+        if (!name) return;
+
+        const matches = roster.filter(player => String(player.name ?? "") === name);
+        if (matches.length === 1) {
+          record.playerId = matches[0].id;
+          return;
+        }
+        if (matches.length > 1) {
+          const colorMatches = matches.filter(player => player.color === record.color);
+          if (colorMatches.length === 1) record.playerId = colorMatches[0].id;
+          return;
+        }
+
+        if (!legacyIdsByName.has(name)) legacyIdsByName.set(name, createPlayerId());
+        record.playerId = legacyIdsByName.get(name);
+      };
+
+      if (Array.isArray(data.eveningSeries)) {
+        data.eveningSeries.forEach(game => {
+          if (Array.isArray(game?.ranking)) game.ranking.forEach(assignLegacyId);
+        });
+      }
+      if (Array.isArray(data.archivedEvenings)) {
+        data.archivedEvenings.forEach(evening => {
+          const ranking = Array.isArray(evening?.ranking) ? evening.ranking : evening?.players;
+          if (Array.isArray(ranking)) ranking.forEach(assignLegacyId);
+        });
       }
     }
 
@@ -1293,7 +1358,7 @@
               <button type="button" class="btn-mini" onclick="movePlayer(${i}, 1)" ${i === count - 1 ? "disabled" : ""} title="Nach unten">▼</button>
             </div>
           </div>
-          <input class="input s-name" placeholder="Name" value="${f.name}">
+          <input class="input s-name" placeholder="Name" value="${escapeHTML(f.name)}">
           <select class="select s-col">
             ${COLOR_KEYS.map(k => `<option value="${k}" ${f.color === k ? "selected" : ""}>${COLORS[k].label}</option>`).join("")}
           </select>
@@ -1395,7 +1460,7 @@
             </div>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
-            <input class="input m-name" data-idx="${i}" value="${f.name}" style="min-height:32px; padding:4px 8px;">
+            <input class="input m-name" data-idx="${i}" value="${escapeHTML(f.name)}" style="min-height:32px; padding:4px 8px;">
             <select class="select m-col" data-idx="${i}" style="min-height:32px; padding:4px 8px; width:100px;">
               ${COLOR_KEYS.map(k => `<option value="${k}" ${f.color === k ? "selected" : ""}>${COLORS[k].label}</option>`).join("")}
             </select>
@@ -1518,14 +1583,16 @@
 
       const targetRound = isEditing ? state.rounds[editingRoundIndex] : null;
       const rNo = isEditing ? targetRound.round : state.rounds.length + 1;
-      const dealer = getDealer(rNo);
+      const dealer = isEditing && targetRound?.dealerId != null
+        ? state.players.find(p => String(p.id) === String(targetRound.dealerId)) || getDealer(rNo)
+        : getDealer(rNo);
 
       document.getElementById("roundCardTitle").textContent = isEditing
         ? `Korrektur: Spiel ${targetRound.game} – Runde ${targetRound.round}`
         : `Spiel ${state.gameNumber} – Runde ${rNo}`;
 
       document.getElementById("roundDealerLine").innerHTML = dealer 
-        ? `<div style="display:inline-flex; align-items:center; gap:5px;">Dealer: <strong>${dealer.name}</strong> <span class="dealer-chip" title="Dealer">D</span></div>`
+        ? `<div style="display:inline-flex; align-items:center; gap:5px;">Dealer: <strong>${escapeHTML(dealer.name)}</strong> <span class="dealer-chip" title="Dealer">D</span></div>`
         : "";
 
       const prevPlayers = isEditing
@@ -1561,20 +1628,20 @@
         const isWinner = String(currentPoints).trim() === "0";
 
         return `
-          <div class="round-player-row ${isWinner ? "is-winner" : ""}" id="row-${p.id}" style="--p-col:${getPlayerColor(p.color)};">
+          <div class="round-player-row ${isWinner ? "is-winner" : ""}" id="row-${escapeHTML(p.id)}" style="--p-col:${getPlayerColor(p.color)};">
             <div class="round-player-info">
               <span class="player-chip">
-                <span>${p.name}</span>
+                <span>${escapeHTML(p.name)}</span>
                 ${dealer && String(dealer.id) === String(p.id) ? `<span class="dealer-chip" title="Dealer">D</span>` : ""}
               </span>
-              <span class="round-player-sub" id="sub-${p.id}">
-                ${isWinner ? "★ Rundensieger" : `Vorher: P${pBefore.currentPhase} •${pBefore.totalPoints}P`}
+              <span class="round-player-sub" id="sub-${escapeHTML(p.id)}">
+                ${isWinner ? "★ Rundensieger" : `Vorher: P${escapeHTML(pBefore.currentPhase)} •${escapeHTML(pBefore.totalPoints)}P`}
               </span>
             </div>
-            <select class="select r-phase" data-id="${p.id}" aria-label="Erreichte Phase für ${p.name}">
+            <select class="select r-phase" data-id="${escapeHTML(p.id)}" aria-label="Erreichte Phase für ${escapeHTML(p.name)}">
               ${opts}
             </select>
-            <input class="input r-points" data-id="${p.id}" type="number" min="0" step="5" placeholder="Pkt" value="${currentPoints}">
+            <input class="input r-points" data-id="${escapeHTML(p.id)}" type="number" min="0" step="5" placeholder="Pkt" value="${escapeHTML(currentPoints)}">
           </div>
         `;
       }).join("");
@@ -1646,6 +1713,7 @@
       roundDraft = null;
 
       const snapBefore = JSON.parse(JSON.stringify(state.players));
+      const roundDealer = getDealer(state.rounds.length + 1);
 
       entries.forEach(e => {
         const p = state.players.find(x => String(x.id) === String(e.playerId));
@@ -1662,6 +1730,8 @@
       state.rounds.push({
         game: state.gameNumber,
         round: state.rounds.length + 1,
+        dealerId: roundDealer?.id ?? null,
+        dealerName: roundDealer?.name ?? null,
         entries,
         snapBefore
       });
@@ -1761,6 +1831,7 @@
     function saveFinishedGame() {
       const ranking = getGameRankingRows(state.players);
       const snapshot = ranking.map(p => ({
+        playerId: p.id,
         name: p.name,
         color: p.color,
         placement: p.placement,
@@ -1817,7 +1888,7 @@
             <div>
               <div class="player-card-title">
                 <span class="player-color-dot" aria-hidden="true"></span>
-                <span class="player-card-name">${idx + 1}. ${p.name}</span>
+        <span class="player-card-name">${idx + 1}. ${escapeHTML(p.name)}</span>
                 ${nextDealer && String(nextDealer.id) === String(p.id) ? `<span class="dealer-chip" title="Nächster Dealer">D</span>` : ""}
               </div>
               <div style="font-size:0.85rem; color:var(--muted); margin-top:2px;">
@@ -1854,12 +1925,14 @@
 
       box.innerHTML = [...state.rounds].map((r, originalIndex) => {
         const w = r.entries.find(e => e.points === 0);
+        const dealerName = r.dealerName || state.players.find(p => String(p.id) === String(r.dealerId))?.name;
         return `
           <div class="card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <div>
-                <strong>Runde ${r.round} (Spiel ${r.game})</strong>
-                ${w ? `<span style="color:var(--gold); margin-left:8px; font-weight:700;">★ ${w.name}</span>` : ""}
+                <strong>Runde ${escapeHTML(r.round)} (Spiel ${escapeHTML(r.game)})</strong>
+                ${dealerName ? `<span style="color:var(--muted); margin-left:8px;">Dealer: ${escapeHTML(dealerName)}</span>` : ""}
+                ${w ? `<span style="color:var(--gold); margin-left:8px; font-weight:700;">★ ${escapeHTML(w.name)}</span>` : ""}
               </div>
               <button class="btn-icon" onclick="startEditRound(${originalIndex})" style="min-height:30px; padding:3px 9px;">
                 ✏️ Korrigieren
@@ -1869,10 +1942,10 @@
               ${r.entries.map(e => `
                 <div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid var(--border);">
                   <span style="display:flex; align-items:center; gap:6px;">
-                    <span class="player-chip" style="--p-col:${getPlayerColor(e.color)}; padding:2px 8px; font-size:0.75rem;">${e.name}</span>
-                    <span>${e.phase > 0 ? `P${e.phase}: ${PHASES[e.phase]}` : "–"}</span>
+                    <span class="player-chip" style="--p-col:${getPlayerColor(e.color)}; padding:2px 8px; font-size:0.75rem;">${escapeHTML(e.name)}</span>
+                    <span>${e.phase > 0 ? `P${escapeHTML(e.phase)}: ${escapeHTML(PHASES[e.phase])}` : "–"}</span>
                   </span>
-                  <span><strong>+${e.points} Pkt</strong> (Gesamt:${e.total})</span>
+                  <span><strong>+${escapeHTML(e.points)} Pkt</strong> (Gesamt:${escapeHTML(e.total)})</span>
                 </div>
               `).join("")}
             </div>
@@ -1890,13 +1963,21 @@
     function getEveningRankingRows() {
       if (!state.eveningPlayers.length) return [];
       const rows = state.eveningPlayers.map(p => {
-        const gScores = {};
+        const gScores = Object.create(null);
         state.eveningSeries.forEach(g => {
-          const entry = getStoredGameRanking(g.ranking).find(r => r.name === p.name);
+          const ranking = getStoredGameRanking(g.ranking);
+          let entry = ranking.find(r => r.playerId != null && String(r.playerId) === String(p.id));
+          if (!entry) {
+            const legacyMatches = ranking.filter(r => r.playerId == null && r.name === p.name);
+            if (legacyMatches.length === 1) {
+              entry = legacyMatches[0];
+              entry.playerId = p.id;
+            }
+          }
           if (entry) gScores[g.game] = entry.placement;
         });
         const sum = Object.values(gScores).reduce((a,b) => a+b, 0);
-        return { name: p.name, color: p.color, gScores, sum };
+        return { playerId: p.id, name: p.name, color: p.color, gScores, sum };
       });
       rows.sort((a,b) => a.sum - b.sum);
       return assignAveragePlacements(rows, (a, b) => a.sum === b.sum);
@@ -1909,7 +1990,7 @@
 
       document.getElementById("eveningTableHead").innerHTML = `
         <tr>
-          <th>Platz</th><th>Spieler</th>${games.map(g => `<th>Spiel ${g}</th>`).join("")}<th>Summe</th><th>Kasse</th>
+          <th>Platz</th><th>Spieler</th>${games.map(g => `<th>Spiel ${escapeHTML(g)}</th>`).join("")}<th>Summe</th><th>Kasse</th>
         </tr>
       `;
 
@@ -1922,7 +2003,7 @@
       document.getElementById("eveningTableBody").innerHTML = rows.map(r => `
         <tr>
           <td><strong>${formatPlace(r.placement)}</strong></td>
-          <td><span class="player-chip" style="--p-col:${getPlayerColor(r.color)};">${r.name}</span></td>
+          <td><span class="player-chip" style="--p-col:${getPlayerColor(r.color)};">${escapeHTML(r.name)}</span></td>
           ${games.map(g => `<td>${r.gScores[g] === undefined ? "–" : formatPlace(r.gScores[g])}</td>`).join("")}
           <td><strong>${r.sum}</strong></td>
           <td><strong title="Gemittelter Kassenbetrag für Platz ${formatPlace(r.placement)}">${formatEuro((r.placement - 1) * 5)} €</strong></td>
@@ -1949,6 +2030,7 @@
         date: `${dateStr} (${timeStr})`,
         gameCount: state.eveningSeries.length,
         ranking: rows.map(r => ({
+          playerId: r.playerId,
           place: r.placement,
           name: r.name,
           color: r.color,
@@ -1971,31 +2053,32 @@
       renderAll();
       saveAutoStorage();
       setView("view-archive");
-      showMessage("Der Abend wurde archiviert. Den Stand kannst du über „OneDrive“ in deiner Datei sichern.", { title: "Abend archiviert", tone: "success", mark: "✓" });
+      showMessage("Der Abend wurde archiviert. Den Stand kannst du über „Speichern“ in deiner Datei sichern.", { title: "Abend archiviert", tone: "success", mark: "✓" });
     });
 
     function renderArchiveView() {
       if (!Array.isArray(state.archivedEvenings)) state.archivedEvenings = [];
-      const stats = {};
+      const stats = Object.create(null);
 
       if (Array.isArray(state.eveningPlayers)) {
         state.eveningPlayers.forEach(p => {
-          stats[p.name] = { name: p.name, color: p.color, eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
+          stats[getPlayerIdentityKey(p)] = { playerId: p.id, name: p.name, color: p.color, eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
         });
       }
 
       state.archivedEvenings.forEach(eve => {
         const ranking = eve.ranking || eve.players || [];
         ranking.forEach(r => {
-          if (!stats[r.name]) {
-            stats[r.name] = { name: r.name, color: r.color || "grau", eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
+          const playerKey = getPlayerIdentityKey(r);
+          if (!stats[playerKey]) {
+            stats[playerKey] = { playerId: r.playerId, name: r.name, color: r.color || "grau", eveningsCount: 0, wins: 0, totalGames: 0, rankSum: 0, cashSum: 0 };
           }
-          stats[r.name].eveningsCount++;
+          stats[playerKey].eveningsCount++;
           const place = Number(r.place || r.placement || 1);
-          if (place < 2) stats[r.name].wins++;
-          stats[r.name].totalGames += (eve.gameCount || 1);
-          stats[r.name].rankSum += place;
-          stats[r.name].cashSum += Number(r.cash !== undefined ? r.cash : (place - 1) * 5) || 0;
+          if (place < 2) stats[playerKey].wins++;
+          stats[playerKey].totalGames += (eve.gameCount || 1);
+          stats[playerKey].rankSum += place;
+          stats[playerKey].cashSum += Number(r.cash !== undefined ? r.cash : (place - 1) * 5) || 0;
         });
       });
 
@@ -2011,12 +2094,12 @@
           const avgRank = (s.rankSum / s.eveningsCount).toFixed(1);
           return `
             <tr>
-              <td><span class="player-chip" style="--p-col:${getPlayerColor(s.color)};">${s.name}</span></td>
-              <td><strong>${s.eveningsCount}</strong></td>
-              <td><span style="color:var(--gold); font-weight:700;">${s.wins} 🥇</span></td>
-              <td>${s.totalGames}</td>
-              <td>Ø ${avgRank}</td>
-              <td style="font-weight:700; color:var(--warning);">${s.cashSum} €</td>
+              <td><span class="player-chip" style="--p-col:${getPlayerColor(s.color)};">${escapeHTML(s.name)}</span></td>
+              <td><strong>${escapeHTML(s.eveningsCount)}</strong></td>
+              <td><span style="color:var(--gold); font-weight:700;">${escapeHTML(s.wins)} 🥇</span></td>
+              <td>${escapeHTML(s.totalGames)}</td>
+              <td>Ø ${escapeHTML(avgRank)}</td>
+              <td style="font-weight:700; color:var(--warning);">${escapeHTML(s.cashSum)} €</td>
             </tr>
           `;
         }).join("");
@@ -2032,9 +2115,9 @@
           return `
             <div style="background:var(--surface-2); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin-bottom:10px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <strong>🗓️ Abend vom ${dateStr}</strong>
+                <strong>🗓️ Abend vom ${escapeHTML(dateStr)}</strong>
                 <div style="display:flex; gap:8px; align-items:center;">
-                  <span style="font-size:0.8rem; color:var(--muted);">${eve.gameCount || 1} Spiel${eve.gameCount === 1 ? '' : 'e'}</span>
+                  <span style="font-size:0.8rem; color:var(--muted);">${escapeHTML(eve.gameCount || 1)} Spiel${eve.gameCount === 1 ? '' : 'e'}</span>
                   <button class="btn ghost" onclick="toggleArchivedEveningEdit(${idx})" style="min-height:26px; padding:2px 6px; font-size:0.75rem;">Wertung ändern</button>
                   <button class="btn ghost" onclick="deleteArchivedEvening(${idx})" style="min-height:26px; padding:2px 6px; font-size:0.75rem; color:var(--warning);">Löschen</button>
                 </div>
@@ -2053,10 +2136,10 @@
                   <tbody>
                     ${ranking.map(r => `
                       <tr>
-                        <td>${formatPlace(r.place || r.placement || 1)}</td>
-                        <td><span class="player-chip" style="--p-col:${getPlayerColor(r.color)}; padding:2px 8px; font-size:0.75rem;">${r.name}</span></td>
-                        <td>${r.sumRank ?? r.totalRank ?? '–'}</td>
-                        <td><strong>${formatEuro(r.cash !== undefined ? r.cash : ((r.place || 1) - 1) * 5)} €</strong></td>
+                        <td>${escapeHTML(formatPlace(r.place || r.placement || 1))}</td>
+                        <td><span class="player-chip" style="--p-col:${getPlayerColor(r.color)}; padding:2px 8px; font-size:0.75rem;">${escapeHTML(r.name)}</span></td>
+                        <td>${escapeHTML(r.sumRank ?? r.totalRank ?? '–')}</td>
+                        <td><strong>${escapeHTML(formatEuro(r.cash !== undefined ? r.cash : ((r.place || 1) - 1) * 5))} €</strong></td>
                       </tr>
                     `).join("")}
                   </tbody>
@@ -2081,7 +2164,7 @@
         ranking.map((r, rowIndex) => {
         const sumRank = r.sumRank ?? r.totalRank ?? 0;
         return '<label style="display:grid; grid-template-columns:minmax(100px,1fr) 120px; gap:8px; align-items:center; margin:6px 0;">' +
-          '<span>' + r.name + '</span><input class="input" type="number" min="0" step="0.5" data-archive-sum="' + rowIndex + '" value="' + Number(sumRank) + '" aria-label="Rangsumme für ' + r.name + '"></label>';
+          '<span>' + escapeHTML(r.name) + '</span><input class="input" type="number" min="0" step="0.5" data-archive-sum="' + rowIndex + '" value="' + Number(sumRank) + '" aria-label="Rangsumme für ' + escapeHTML(r.name) + '"></label>';
         }).join('') +
         '<div style="display:flex; justify-content:flex-end; gap:8px; margin-top:8px;">' +
           '<button class="btn ghost" onclick="toggleArchivedEveningEdit(' + index + ')">Abbrechen</button>' +
@@ -2235,40 +2318,6 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    function stableStringify(value) {
-      if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
-      if (value && typeof value === "object") {
-        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
-      }
-      return JSON.stringify(value);
-    }
-
-    function comparableGameData(value) {
-      const data = Object.assign(defaultState(), value || {});
-      return {
-        groupName: data.groupName,
-        playerCount: data.playerCount,
-        gameVariant: data.gameVariant,
-        phaseMode: data.phaseMode,
-        started: data.started,
-        gameFinished: data.gameFinished,
-        gameNumber: data.gameNumber,
-        dealerOffset: data.dealerOffset,
-        players: data.players,
-        eveningPlayers: data.eveningPlayers,
-        rounds: data.rounds,
-        eveningSeries: data.eveningSeries,
-        archivedEvenings: data.archivedEvenings,
-        roundDraft: value?._roundDraft || null
-      };
-    }
-
-    function describeGameData(data) {
-      const game = data.gameNumber || 1;
-      const round = (data.rounds || []).length + 1;
-      return `${data.groupName || "Unbenannte Gruppe"} · Spiel ${game}, Runde ${round}`;
-    }
-
     document.getElementById("btnLoad").addEventListener("click", async () => {
       if (window.showOpenFilePicker) {
         try {
@@ -2365,7 +2414,7 @@
       if (!groups.length) {
         const empty = document.createElement("p");
         empty.className = "app-dialog-message";
-        empty.textContent = "Keine Gruppen mit Dateizuordnung. Lade eine Gruppendatei oder ordne einer Gruppe über „Datei“ eine Datei zu.";
+        empty.textContent = "Keine Gruppen mit Dateizuordnung. Lade eine Gruppendatei oder ordne einer Gruppe über „Speichern“ eine Datei zu.";
         groupSwitchList.append(empty);
       } else {
         groups.forEach(record => {
@@ -2578,7 +2627,7 @@
       updateHeader();
       renderAll();
       setView(state.started ? "view-round" : "view-setup");
-      setSaveStatus("Lokal geladen · OneDrive separat", "local");
+      setSaveStatus("Lokal geladen · Datei separat", "local");
     } else {
       renderSetupPlayerFields();
       setSaveStatus("Noch kein lokaler Spielstand");
@@ -2595,7 +2644,7 @@
       if (updatedTo) {
         sessionStorage.removeItem("phase10_update_notice");
         setSaveStatus(`App auf v${updatedTo} aktualisiert`, "cloud");
-        setTimeout(() => setSaveStatus("Lokal gespeichert · OneDrive separat", "local"), 5000);
+        setTimeout(() => setSaveStatus("Lokal gespeichert · Datei separat", "local"), 5000);
       }
     } catch (e) {}
   </script>
