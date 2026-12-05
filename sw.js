@@ -1,4 +1,4 @@
-const CACHE_NAME = "phase10-app-cache-v1.18";
+const CACHE_NAME = "phase10-app-cache-v1.19";
 const ASSETS = [
   "./",
   "./index.html",
