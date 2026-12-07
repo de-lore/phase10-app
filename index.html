@@ -410,6 +410,8 @@
     .player-card-title { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border: 1px solid color-mix(in srgb, var(--p-col) 35%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--p-col) 18%, var(--surface)); font-weight: 800; font-size: 1.05rem; min-width: 0; max-width: 100%; }
     .player-color-dot { width: 11px; height: 11px; flex: 0 0 auto; border-radius: 50%; background: var(--p-col); box-shadow: 0 0 0 3px color-mix(in srgb, var(--p-col) 20%, transparent); }
     .player-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .player-phase-progress { margin-top: 2px; color: var(--muted); font-size: 0.85rem; }
+    .player-round-stats { margin-top: 3px; color: var(--muted); font-size: 0.78rem; }
     .player-score-total { min-width: 54px; padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--p-col) 38%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--p-col) 18%, var(--surface)); color: var(--text); font-size: 1.55rem; font-weight: 850; text-align: center; }
     #view-scores .player-card { padding: 12px; }
     #view-scores .phase-full-list { gap: 3px; margin-top: 8px; }
@@ -506,6 +508,28 @@
       #view-scores .p-desc { font-size: 0.8rem; }
       #scoresGrid[data-player-count="4"] .p-badge-full { min-height: 31px; padding: 4px 7px; }
       #scoresGrid[data-player-count="4"] .p-desc { font-size: 0.88rem; }
+    }
+    @media (pointer: coarse) and (orientation: landscape) and (min-width: 700px) {
+      #scoresGrid[data-player-count="1"] .p-badge-full,
+      #scoresGrid[data-player-count="2"] .p-badge-full,
+      #scoresGrid[data-player-count="3"] .p-badge-full { min-height: 33px; padding: 4px 7px; }
+      #scoresGrid[data-player-count="4"] .p-badge-full { min-height: 35px; padding: 4px 7px; }
+      #scoresGrid[data-player-count="1"] .p-tag,
+      #scoresGrid[data-player-count="2"] .p-tag,
+      #scoresGrid[data-player-count="3"] .p-tag { font-size: 0.78rem; }
+      #scoresGrid[data-player-count="4"] .p-tag { font-size: 0.82rem; }
+      #scoresGrid[data-player-count="1"] .p-desc,
+      #scoresGrid[data-player-count="2"] .p-desc,
+      #scoresGrid[data-player-count="3"] .p-desc { font-size: 0.92rem; line-height: 1.2; }
+      #scoresGrid[data-player-count="4"] .p-desc { font-size: 0.96rem; line-height: 1.18; }
+      #scoresGrid[data-player-count="1"] .player-phase-progress,
+      #scoresGrid[data-player-count="2"] .player-phase-progress,
+      #scoresGrid[data-player-count="3"] .player-phase-progress,
+      #scoresGrid[data-player-count="4"] .player-phase-progress { font-size: 0.9rem; }
+      #scoresGrid[data-player-count="1"] .player-round-stats,
+      #scoresGrid[data-player-count="2"] .player-round-stats,
+      #scoresGrid[data-player-count="3"] .player-round-stats,
+      #scoresGrid[data-player-count="4"] .player-round-stats { font-size: 0.84rem; }
     }
     :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
     @media (prefers-reduced-motion: reduce) {
@@ -848,7 +872,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = "1.23";
+    const APP_VERSION = "1.24";
     const HTML_ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
     function escapeHTML(value) {
       return String(value ?? "").replace(/[&<>"']/g, character => HTML_ESCAPE_MAP[character]);
@@ -1901,10 +1925,10 @@
         <span class="player-card-name">${idx + 1}. ${escapeHTML(p.name)}</span>
                 ${nextDealer && String(nextDealer.id) === String(p.id) ? `<span class="dealer-chip" title="Nächster Dealer">D</span>` : ""}
               </div>
-              <div style="font-size:0.85rem; color:var(--muted); margin-top:2px;">
+              <div class="player-phase-progress">
                 Phasen geschafft: ${p.completedPhases.length}
               </div>
-              <div class="player-round-stats" style="font-size:0.78rem; color:var(--muted); margin-top:3px;">
+              <div class="player-round-stats">
                 Rundensiege: ${state.rounds.filter(r => r.entries?.some(e => String(e.playerId) === String(p.id) && e.points === 0)).length}
               </div>
             </div>
