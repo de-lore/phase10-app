@@ -488,6 +488,16 @@
       #view-round .card { padding: 11px; }
       .round-player-row { padding: 7px 9px; margin-bottom: 6px; }
     }
+    @media (pointer: coarse) and (orientation: landscape) and (min-width: 700px) {
+      #scoresGrid[data-player-count="1"] { grid-template-columns: repeat(1, minmax(0, 1fr)); }
+      #scoresGrid[data-player-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #scoresGrid[data-player-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      #scoresGrid[data-player-count="5"],
+      #scoresGrid[data-player-count="6"] {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        overflow: visible;
+      }
+    }
     @media (max-height: 720px) {
       #view-scores .card { padding: 10px; }
       #view-scores .player-card { padding: 9px; }
@@ -838,7 +848,7 @@
   </dialog>
 
   <script>
-    const APP_VERSION = "1.22";
+    const APP_VERSION = "1.23";
     const HTML_ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
     function escapeHTML(value) {
       return String(value ?? "").replace(/[&<>"']/g, character => HTML_ESCAPE_MAP[character]);
