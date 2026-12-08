@@ -610,6 +610,9 @@
     .group-switch-item { width:100%; min-height:58px; padding:10px 12px; display:flex; flex-direction:column; align-items:flex-start; gap:3px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); text-align:left; cursor:pointer; }
     .group-switch-item:hover, .group-switch-item:focus-visible { border-color:var(--primary); outline:2px solid color-mix(in srgb, var(--primary) 24%, transparent); }
     .group-switch-meta { color:var(--muted); font-size:.78rem; }
+    .rules-phase-list { display:grid; gap:8px; max-height:min(42vh, 360px); overflow-y:auto; margin:10px 0; padding-right:2px; }
+    .rules-phase-row { display:grid; grid-template-columns:52px minmax(0, 1fr); gap:8px; align-items:center; }
+    .rules-phase-row strong { color:var(--muted); font-size:.82rem; }
     @media (max-width: 480px) {
       .app-dialog { width: calc(100vw - 28px); }
       .app-dialog-card { padding: 20px; border-radius: 22px; }
@@ -639,6 +642,7 @@
         <button class="btn-icon" id="btnMoreMenu" title="Weitere Aktionen" aria-label="Weitere Aktionen" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
         <div class="more-menu" id="moreMenu" hidden>
           <button class="btn-icon" id="btnSwitchGroup" title="Zu einer bekannten Gruppe wechseln"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10a4 4 0 0 1 0 8H8"/><path d="m8 11-4 4 4 4M20 17H10a4 4 0 0 1 0-8h6"/><path d="m16 5 4 4-4 4"/></svg><span class="button-label">Gruppe wechseln</span></button>
+          <button class="btn-icon" id="btnOpenRules" title="Spielregeln dieser Gruppe anzeigen und bearbeiten"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="19" r="2"/></svg><span class="button-label">Spielregeln</span></button>
           <button class="btn-icon" id="btnLoad" title="Gruppe aus JSON-Datei laden"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h6l2 2h9v10h-17z"/><path d="M12 11v5m-2-2 2 2 2-2"/></svg><span class="button-label">Gruppe laden</span></button>
           <button class="btn-icon" id="btnBackup" title="Spielstand als JSON-Backup herunterladen"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></svg><span class="button-label">Backup Export</span></button>
           <button class="btn-icon" id="btnNew" title="Neue Gruppe anlegen"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg><span class="button-label">Neue Gruppe</span></button>
@@ -694,6 +698,7 @@
               <select class="select" id="setupVariant">
                 <option value="classic">Klassisch (10 Phasen)</option>
                 <option value="master">10 Phasen Master</option>
+                <option value="modified">Modifiziert</option>
               </select>
             </div>
             <div>
@@ -722,6 +727,7 @@
               <select class="select" id="nextGameVariant" style="min-height:34px; padding:4px 8px; font-size:0.85rem;">
                 <option value="classic">Klassisch (10 Phasen)</option>
                 <option value="master">10 Phasen Master</option>
+                <option value="modified">Modifiziert</option>
               </select>
             </div>
             <div>
@@ -752,6 +758,7 @@
             <select class="select-compact" id="curGameVariant" title="Variante dieses Spiels">
               <option value="classic">Klassisch</option>
               <option value="master">Master</option>
+              <option value="modified">Modifiziert</option>
             </select>
             <select class="select-compact" id="curGameMode" title="Modus dieses Spiels">
               <option value="sequential">Reihenfolge</option>
@@ -785,8 +792,8 @@
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
           <div>
             <h2 style="margin:0; font-size:1.1rem;">Aktuelle Abend-Rangliste</h2>
-            <div style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
-              Die Rangsumme bestimmt den Platz. Bei Gleichstand teilen Spieler den Durchschnittsplatz; die Kasse wird gemittelt (Platz 1 = 0 €, je weiterer Platz +5 €).
+            <div id="eveningRulesSummary" style="font-size:0.8rem; color:var(--muted); margin-top:2px;">
+              Die Rangsumme bestimmt den Platz. Bei Gleichstand teilen Spieler den Durchschnittsplatz; die Kasse wird gemittelt (Platz 1 = 0 €).
             </div>
           </div>
           <button class="btn warn" id="btnArchiveEvening" style="display:none;">
@@ -850,6 +857,27 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="modalRules" role="dialog" aria-modal="true" aria-labelledby="modalRulesTitle">
+    <div class="modal-content">
+      <h3 id="modalRulesTitle" style="margin:0 0 6px 0; font-size:1.1rem;">⚙️ Spielregeln</h3>
+      <div style="font-size:0.8rem; color:var(--muted); margin-bottom:12px;">Änderungen gelten sofort für diese Gruppe und den laufenden Abend. Bereits archivierte Abende behalten ihre gespeicherten Regeln.</div>
+      <label for="rulesVariant" style="font-size:0.82rem; font-weight:650;">Phasenvariante</label>
+      <select class="select" id="rulesVariant" style="margin:4px 0 8px;">
+        <option value="classic">Classic</option>
+        <option value="master">Master</option>
+        <option value="modified">Modifiziert</option>
+      </select>
+      <div id="rulesVariantNote" style="font-size:0.78rem; color:var(--muted);"></div>
+      <div class="rules-phase-list" id="rulesPhaseList"></div>
+      <label for="rulesCashPerPlace" style="font-size:0.82rem; font-weight:650;">Kassenbetrag pro Platzdifferenz (€)</label>
+      <input class="input" id="rulesCashPerPlace" type="number" min="0" max="10000" step="0.5" inputmode="decimal" aria-label="Kassenbetrag pro Platzdifferenz in Euro" style="margin-top:4px;">
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
+        <button class="btn ghost" id="btnCancelRules" type="button">Abbrechen</button>
+        <button class="btn primary" id="btnSaveRules" type="button">Übernehmen</button>
+      </div>
+    </div>
+  </div>
+
   <dialog class="app-dialog" id="groupSwitchDialog" aria-labelledby="groupSwitchTitle">
     <div class="app-dialog-card">
       <div class="app-dialog-mark" aria-hidden="true">↔</div>
@@ -872,10 +900,20 @@
   </dialog>
 
   <script>
-    const APP_VERSION = "1.24";
+    const APP_VERSION = "1.27";
     const HTML_ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
     function escapeHTML(value) {
       return String(value ?? "").replace(/[&<>"']/g, character => HTML_ESCAPE_MAP[character]);
+    }
+
+    function hasDuplicatePlayerNames(names) {
+      const seen = new Set();
+      return names.some(name => {
+        const normalized = String(name ?? "").trim().toLowerCase();
+        if (seen.has(normalized)) return true;
+        seen.add(normalized);
+        return false;
+      });
     }
 
     document.getElementById("appVersion").textContent = `v${APP_VERSION}`;
@@ -993,6 +1031,7 @@
       playerCount: 4,
       gameVariant: "classic",
       phaseMode: "sequential",
+      rules: { cashPerPlace: 5, modifiedPhases: { ...PHASES_CLASSIC } },
       theme: "light",
       started: false,
       gameFinished: false,
@@ -1145,13 +1184,98 @@
     let modalSeatsData = [];
 
     function applyVariant(variant) {
-      state.gameVariant = variant === "master" ? "master" : "classic";
-      PHASES = state.gameVariant === "master" ? PHASES_MASTER : PHASES_CLASSIC;
+      state.gameVariant = variant === "master" || variant === "modified" ? variant : "classic";
+      PHASES = state.gameVariant === "master"
+        ? PHASES_MASTER
+        : state.gameVariant === "modified"
+          ? state.rules.modifiedPhases
+          : PHASES_CLASSIC;
+    }
+
+    function normalizeRuleSettings(target = state) {
+      const source = target.rules && typeof target.rules === "object" ? target.rules : {};
+      const cashPerPlace = Number(source.cashPerPlace);
+      const sourcePhases = source.modifiedPhases && typeof source.modifiedPhases === "object" ? source.modifiedPhases : {};
+      const modifiedPhases = {};
+      for (let phase = 1; phase <= 10; phase++) {
+        const text = sourcePhases[phase];
+        modifiedPhases[phase] = typeof text === "string" && text.trim() ? text.trim() : PHASES_CLASSIC[phase];
+      }
+      target.rules = {
+        cashPerPlace: Number.isFinite(cashPerPlace) && cashPerPlace >= 0 ? cashPerPlace : 5,
+        modifiedPhases
+      };
+    }
+
+    function getCashPerPlace() {
+      const cashPerPlace = Number(state.rules?.cashPerPlace);
+      return Number.isFinite(cashPerPlace) && cashPerPlace >= 0 ? cashPerPlace : 5;
+    }
+
+    function getPhaseDefinitions(variant = state.gameVariant) {
+      if (variant === "master") return PHASES_MASTER;
+      if (variant === "modified") return state.rules.modifiedPhases;
+      return PHASES_CLASSIC;
     }
 
     function getPlayerColor(key) {
       return COLORS[key]?.css || COLORS.gruen.css;
     }
+
+    const modalRules = document.getElementById("modalRules");
+    const rulesVariantSelect = document.getElementById("rulesVariant");
+    const rulesPhaseList = document.getElementById("rulesPhaseList");
+    let rulesDraftPhases = { ...PHASES_CLASSIC };
+
+    function renderRulesPhaseFields() {
+      const variant = rulesVariantSelect.value;
+      const phases = getPhaseDefinitions(variant);
+      const editable = variant === "modified";
+      document.getElementById("rulesVariantNote").textContent = editable
+        ? "Modifiziert startet mit den Classic-Phasen. Diese zehn Texte kannst du bearbeiten."
+        : "Classic und Master verwenden ihre festen Standardtexte. Zum Bearbeiten wähle Modifiziert.";
+      rulesPhaseList.innerHTML = Array.from({ length: 10 }, (_, index) => {
+        const phase = index + 1;
+        const text = editable ? rulesDraftPhases[phase] : phases[phase];
+        return `<label class="rules-phase-row"><strong>Phase ${phase}</strong><input class="input rules-phase-input" data-phase="${phase}" value="${escapeHTML(text)}" aria-label="Text für Phase ${phase}" ${editable ? "" : "readonly"}></label>`;
+      }).join("");
+      rulesPhaseList.querySelectorAll(".rules-phase-input").forEach(input => {
+        input.addEventListener("input", event => {
+          rulesDraftPhases[Number(event.target.dataset.phase)] = event.target.value;
+        });
+      });
+    }
+
+    document.getElementById("btnOpenRules").addEventListener("click", () => {
+      normalizeRuleSettings();
+      rulesDraftPhases = { ...state.rules.modifiedPhases };
+      rulesVariantSelect.value = state.gameVariant;
+      document.getElementById("rulesCashPerPlace").value = String(getCashPerPlace());
+      renderRulesPhaseFields();
+      modalRules.classList.add("active");
+    });
+    rulesVariantSelect.addEventListener("change", renderRulesPhaseFields);
+    document.getElementById("btnCancelRules").addEventListener("click", () => modalRules.classList.remove("active"));
+    document.getElementById("btnSaveRules").addEventListener("click", () => {
+      const cashInput = document.getElementById("rulesCashPerPlace");
+      const cashPerPlace = Number(cashInput.value);
+      if (!cashInput.value.trim() || !Number.isFinite(cashPerPlace) || cashPerPlace < 0 || cashPerPlace > 10000) {
+        return showMessage("Bitte gib einen Kassenbetrag zwischen 0 und 10.000 € ein.", { title: "Kassenbetrag prüfen", tone: "warning" });
+      }
+      const modifiedPhases = Object.fromEntries(Array.from({ length: 10 }, (_, index) => {
+        const phase = index + 1;
+        return [phase, String(rulesDraftPhases[phase] || "").trim()];
+      }));
+      if (Object.values(modifiedPhases).some(text => !text)) {
+        return showMessage("Bitte trage einen Text für alle zehn modifizierten Phasen ein.", { title: "Phasentexte fehlen", tone: "warning" });
+      }
+      state.rules = { cashPerPlace, modifiedPhases };
+      applyVariant(state.gameVariant);
+      renderAll();
+      saveAutoStorage();
+      modalRules.classList.remove("active");
+      showMessage("Die Spielregeln wurden gespeichert und gelten sofort für diese Gruppe.", { title: "Spielregeln gespeichert", tone: "success", mark: "✓" });
+    });
 
     function setSaveStatus(message, saveState = "local") {
       const status = document.getElementById("appSaveStatus");
@@ -1197,6 +1321,7 @@
         if (!Array.isArray(state.archivedEvenings)) state.archivedEvenings = [];
         state.dealerOffset = Number(state.dealerOffset) || 0;
         normalizePlayers();
+        normalizeRuleSettings();
         applyVariant(state.gameVariant || "classic");
         return true;
       } catch (e) {
@@ -1428,6 +1553,7 @@
       const dealerIdx = setupFormData.findIndex(p => p.isDealer);
 
       if (names.some(n => !n)) return showMessage("Bitte alle Spielernamen eintragen.", { title: "Spielernamen fehlen", tone: "warning" });
+      if (hasDuplicatePlayerNames(names)) return showMessage("Bitte vergib für jeden Spieler einen eindeutigen Namen.", { title: "Doppelte Spielernamen", tone: "warning" });
 
       state.groupName = document.getElementById("setupGroupName").value.trim() || "Phase 10";
       if (!state.groupId) state.groupId = createGroupId();
@@ -1485,7 +1611,7 @@
 
     function renderModalSeatsList() {
       modalSeatsList.innerHTML = modalSeatsData.map((f, i) => `
-        <div class="setup-box" style="padding:8px 10px;">
+        <div class="setup-box" style="--p-col:${getPlayerColor(f.color)}; padding:8px 10px;">
           <div class="setup-box-header">
             <strong>Platz ${i + 1}</strong>
             <div class="order-btn-group">
@@ -1513,7 +1639,9 @@
       });
       modalSeatsList.querySelectorAll(".m-col").forEach(sel => {
         sel.addEventListener("change", (e) => {
-          modalSeatsData[Number(e.target.dataset.idx)].color = e.target.value;
+          const color = e.target.value;
+          modalSeatsData[Number(e.target.dataset.idx)].color = color;
+          e.target.closest(".setup-box")?.style.setProperty("--p-col", getPlayerColor(color));
         });
       });
       modalSeatsList.querySelectorAll(".m-dealer").forEach(rad => {
@@ -1539,7 +1667,6 @@
 
     document.getElementById("btnSaveSeats").addEventListener("click", () => {
       const dealerIdx = modalSeatsData.findIndex(p => p.isDealer);
-      state.dealerOffset = dealerIdx >= 0 ? dealerIdx : 0;
 
       const reorderedPlayers = modalSeatsData.map(m => {
         const existing = state.players.find(p => String(p.id) === String(m.id)) || {};
@@ -1551,6 +1678,11 @@
         };
       });
 
+      if (hasDuplicatePlayerNames(reorderedPlayers.map(p => p.name))) {
+        return showMessage("Bitte vergib für jeden Spieler einen eindeutigen Namen.", { title: "Doppelte Spielernamen", tone: "warning" });
+      }
+
+      state.dealerOffset = dealerIdx >= 0 ? dealerIdx : 0;
       state.players = reorderedPlayers;
       state.eveningPlayers = state.players.map(p => ({ id: p.id, name: p.name, color: p.color }));
 
@@ -1675,7 +1807,7 @@
             <select class="select r-phase" data-id="${escapeHTML(p.id)}" aria-label="Erreichte Phase für ${escapeHTML(p.name)}">
               ${opts}
             </select>
-            <input class="input r-points" data-id="${escapeHTML(p.id)}" type="number" min="0" step="5" placeholder="Pkt" value="${escapeHTML(currentPoints)}">
+            <input class="input r-points" data-id="${escapeHTML(p.id)}" type="number" min="0" step="5" placeholder="Pkt" aria-label="Punkte für ${escapeHTML(p.name)}" value="${escapeHTML(currentPoints)}">
           </div>
         `;
       }).join("");
@@ -1757,7 +1889,7 @@
           p.completedPhases.push(e.phase);
           p.completedPhases.sort((a,b)=>a-b);
         }
-        p.currentPhase = p.completedPhases.length ? Math.max(...p.completedPhases) : 0;
+        p.currentPhase = p.completedPhases.length;
         e.total = p.totalPoints;
       });
 
@@ -1798,7 +1930,7 @@
             p.completedPhases.push(e.phase);
             p.completedPhases.sort((a,b)=>a-b);
           }
-          p.currentPhase = p.completedPhases.length ? Math.max(...p.completedPhases) : 0;
+          p.currentPhase = p.completedPhases.length;
           e.total = p.totalPoints;
         });
       });
@@ -1840,8 +1972,9 @@
     }
 
     function getGameRankingRows(players) {
-      const sorted = [...players].sort((a, b) => b.currentPhase - a.currentPhase || a.totalPoints - b.totalPoints);
-      return assignAveragePlacements(sorted, (a, b) => a.currentPhase === b.currentPhase && a.totalPoints === b.totalPoints);
+      const completedPhaseCount = player => Array.isArray(player.completedPhases) ? player.completedPhases.length : 0;
+      const sorted = [...players].sort((a, b) => completedPhaseCount(b) - completedPhaseCount(a) || a.totalPoints - b.totalPoints);
+      return assignAveragePlacements(sorted, (a, b) => completedPhaseCount(a) === completedPhaseCount(b) && a.totalPoints === b.totalPoints);
     }
 
     function formatPlace(place) {
@@ -1878,7 +2011,8 @@
         game: state.gameNumber,
         ranking: snapshot,
         gameVariant: state.gameVariant,
-        phaseMode: state.phaseMode
+        phaseMode: state.phaseMode,
+        phaseDefinitions: { ...PHASES }
       };
 
       if (exIdx >= 0) state.eveningSeries[exIdx] = payload;
@@ -1906,7 +2040,7 @@
       if (!state.players.length) return;
       const sub = document.getElementById("scoresVariantSub");
       if (sub) {
-        const vText = state.gameVariant === "master" ? "10 Phasen Master" : "Klassisch";
+        const vText = state.gameVariant === "master" ? "10 Phasen Master" : state.gameVariant === "modified" ? "Modifiziert" : "Klassisch";
         const mText = state.phaseMode === "free" ? "Beliebige Phase" : "In Reihenfolge";
         sub.textContent = `Aktuell: ${vText} • ${mText}`;
       }
@@ -2020,6 +2154,9 @@
     function renderEvening() {
       const games = [...new Set(state.eveningSeries.map(g => g.game))].sort((a,b)=>a-b);
       const btnArchive = document.getElementById("btnArchiveEvening");
+      const cashPerPlace = getCashPerPlace();
+      const rulesSummary = document.getElementById("eveningRulesSummary");
+      if (rulesSummary) rulesSummary.textContent = `Je Platzdifferenz: ${formatEuro(cashPerPlace)} € Kasse (Platz 1 = 0 €). Änderungen gelten sofort für diesen Abend.`;
       btnArchive.style.display = state.eveningSeries.length >= 1 ? "inline-flex" : "none";
 
       document.getElementById("eveningTableHead").innerHTML = `
@@ -2040,7 +2177,7 @@
           <td><span class="player-chip" style="--p-col:${getPlayerColor(r.color)};">${escapeHTML(r.name)}</span></td>
           ${games.map(g => `<td>${r.gScores[g] === undefined ? "–" : formatPlace(r.gScores[g])}</td>`).join("")}
           <td><strong>${r.sum}</strong></td>
-          <td><strong title="Gemittelter Kassenbetrag für Platz ${formatPlace(r.placement)}">${formatEuro((r.placement - 1) * 5)} €</strong></td>
+          <td><strong title="Gemittelter Kassenbetrag für Platz ${formatPlace(r.placement)}">${formatEuro((r.placement - 1) * cashPerPlace)} €</strong></td>
         </tr>
       `).join("");
     }
@@ -2048,7 +2185,8 @@
     document.getElementById("btnArchiveEvening").addEventListener("click", async () => {
       if (!state.eveningSeries.length) return showMessage("An diesem Abend wurde noch kein Spiel beendet.", { title: "Noch keine Ergebnisse", tone: "warning" });
       const rows = getEveningRankingRows();
-      const preview = rows.map(r => "Platz " + formatPlace(r.placement) + " · " + r.name + " · Rangsumme " + r.sum + " · Kasse " + formatEuro((r.placement - 1) * 5) + " €").join("\n");
+      const cashPerPlace = getCashPerPlace();
+      const preview = rows.map(r => "Platz " + formatPlace(r.placement) + " · " + r.name + " · Rangsumme " + r.sum + " · Kasse " + formatEuro((r.placement - 1) * cashPerPlace) + " €").join("\n");
       const confirmArchive = await showConfirm(
         "Vorschau der Abendwertung:\n\n" + preview + "\n\nDie Ergebnisse werden archiviert und das aktuelle Spielbrett für den nächsten Abend zurückgesetzt.",
         { title: "Abendwertung prüfen", confirmLabel: "Abend archivieren", destructive: true }
@@ -2063,13 +2201,22 @@
         id: "abend-" + Date.now(),
         date: `${dateStr} (${timeStr})`,
         gameCount: state.eveningSeries.length,
+        rules: {
+          cashPerPlace,
+          games: state.eveningSeries.map(game => ({
+            game: game.game,
+            gameVariant: game.gameVariant,
+            phaseMode: game.phaseMode,
+            phaseDefinitions: { ...(game.phaseDefinitions || getPhaseDefinitions(game.gameVariant)) }
+          }))
+        },
         ranking: rows.map(r => ({
           playerId: r.playerId,
           place: r.placement,
           name: r.name,
           color: r.color,
           sumRank: r.sum,
-          cash: (r.placement - 1) * 5
+          cash: (r.placement - 1) * cashPerPlace
         }))
       };
 
@@ -2112,7 +2259,7 @@
           if (place < 2) stats[playerKey].wins++;
           stats[playerKey].totalGames += (eve.gameCount || 1);
           stats[playerKey].rankSum += place;
-          stats[playerKey].cashSum += Number(r.cash !== undefined ? r.cash : (place - 1) * 5) || 0;
+          stats[playerKey].cashSum += Number(r.cash !== undefined ? r.cash : (place - 1) * (eve.rules?.cashPerPlace ?? 5)) || 0;
         });
       });
 
@@ -2173,7 +2320,7 @@
                         <td>${escapeHTML(formatPlace(r.place || r.placement || 1))}</td>
                         <td><span class="player-chip" style="--p-col:${getPlayerColor(r.color)}; padding:2px 8px; font-size:0.75rem;">${escapeHTML(r.name)}</span></td>
                         <td>${escapeHTML(r.sumRank ?? r.totalRank ?? '–')}</td>
-                        <td><strong>${escapeHTML(formatEuro(r.cash !== undefined ? r.cash : ((r.place || 1) - 1) * 5))} €</strong></td>
+                        <td><strong>${escapeHTML(formatEuro(r.cash !== undefined ? r.cash : ((r.place || 1) - 1) * (eve.rules?.cashPerPlace ?? 5)))} €</strong></td>
                       </tr>
                     `).join("")}
                   </tbody>
@@ -2226,7 +2373,7 @@
       eve.ranking = assignAveragePlacements(updated, (a, b) => a.sumRank === b.sumRank).map(r => ({
         ...r,
         place: r.placement,
-        cash: (r.placement - 1) * 5
+        cash: (r.placement - 1) * (eve.rules?.cashPerPlace ?? 5)
       }));
       saveAutoStorage();
       renderAll();
@@ -2405,6 +2552,7 @@
         if (!Array.isArray(state.archivedEvenings)) state.archivedEvenings = [];
         state.dealerOffset = Number(state.dealerOffset) || 0;
         normalizePlayers();
+        normalizeRuleSettings();
         applyVariant(state.gameVariant || "classic");
         editingRoundIndex = null;
         fileHandle = sourceFileHandle || fileHandlesByGroup.get(state.groupId) || null;
