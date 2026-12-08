@@ -872,10 +872,20 @@
   </dialog>
 
   <script>
-    const APP_VERSION = "1.24";
+    const APP_VERSION = "1.25";
     const HTML_ESCAPE_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" };
     function escapeHTML(value) {
       return String(value ?? "").replace(/[&<>"']/g, character => HTML_ESCAPE_MAP[character]);
+    }
+
+    function hasDuplicatePlayerNames(names) {
+      const seen = new Set();
+      return names.some(name => {
+        const normalized = String(name ?? "").trim().toLowerCase();
+        if (seen.has(normalized)) return true;
+        seen.add(normalized);
+        return false;
+      });
     }
 
     document.getElementById("appVersion").textContent = `v${APP_VERSION}`;
@@ -1428,6 +1438,7 @@
       const dealerIdx = setupFormData.findIndex(p => p.isDealer);
 
       if (names.some(n => !n)) return showMessage("Bitte alle Spielernamen eintragen.", { title: "Spielernamen fehlen", tone: "warning" });
+      if (hasDuplicatePlayerNames(names)) return showMessage("Bitte vergib für jeden Spieler einen eindeutigen Namen.", { title: "Doppelte Spielernamen", tone: "warning" });
 
       state.groupName = document.getElementById("setupGroupName").value.trim() || "Phase 10";
       if (!state.groupId) state.groupId = createGroupId();
@@ -1539,7 +1550,6 @@
 
     document.getElementById("btnSaveSeats").addEventListener("click", () => {
       const dealerIdx = modalSeatsData.findIndex(p => p.isDealer);
-      state.dealerOffset = dealerIdx >= 0 ? dealerIdx : 0;
 
       const reorderedPlayers = modalSeatsData.map(m => {
         const existing = state.players.find(p => String(p.id) === String(m.id)) || {};
@@ -1551,6 +1561,11 @@
         };
       });
 
+      if (hasDuplicatePlayerNames(reorderedPlayers.map(p => p.name))) {
+        return showMessage("Bitte vergib für jeden Spieler einen eindeutigen Namen.", { title: "Doppelte Spielernamen", tone: "warning" });
+      }
+
+      state.dealerOffset = dealerIdx >= 0 ? dealerIdx : 0;
       state.players = reorderedPlayers;
       state.eveningPlayers = state.players.map(p => ({ id: p.id, name: p.name, color: p.color }));
 
@@ -1757,7 +1772,7 @@
           p.completedPhases.push(e.phase);
           p.completedPhases.sort((a,b)=>a-b);
         }
-        p.currentPhase = p.completedPhases.length ? Math.max(...p.completedPhases) : 0;
+        p.currentPhase = p.completedPhases.length;
         e.total = p.totalPoints;
       });
 
@@ -1798,7 +1813,7 @@
             p.completedPhases.push(e.phase);
             p.completedPhases.sort((a,b)=>a-b);
           }
-          p.currentPhase = p.completedPhases.length ? Math.max(...p.completedPhases) : 0;
+          p.currentPhase = p.completedPhases.length;
           e.total = p.totalPoints;
         });
       });
@@ -1840,8 +1855,9 @@
     }
 
     function getGameRankingRows(players) {
-      const sorted = [...players].sort((a, b) => b.currentPhase - a.currentPhase || a.totalPoints - b.totalPoints);
-      return assignAveragePlacements(sorted, (a, b) => a.currentPhase === b.currentPhase && a.totalPoints === b.totalPoints);
+      const completedPhaseCount = player => Array.isArray(player.completedPhases) ? player.completedPhases.length : 0;
+      const sorted = [...players].sort((a, b) => completedPhaseCount(b) - completedPhaseCount(a) || a.totalPoints - b.totalPoints);
+      return assignAveragePlacements(sorted, (a, b) => completedPhaseCount(a) === completedPhaseCount(b) && a.totalPoints === b.totalPoints);
     }
 
     function formatPlace(place) {
